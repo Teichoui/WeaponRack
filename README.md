@@ -1,6 +1,6 @@
 # WeaponRack
 
-Puzzle solver for the Fists of Fu Weapon Rack encounter in Savior of Averness (Plane of Guile: Affirmation of Zek).
+FoF Weapon Rack Solver - Savior of Averness, Plane of Guile: Affirmation of Zek
 
 ## Features
 
