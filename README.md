@@ -56,6 +56,10 @@ Move rules:
 
 The board state is packed into a single 32-bit integer so visited-state lookup is a fast hash table comparison with no string building.
 
+## Credits
+
+- [Neclub/FoF-WeaponRack-Solver](https://github.com/Neclub/FoF-WeaponRack-Solver) — the original out-of-game solver this was inspired by
+
 ## Notes
 
 - Pure UI tool — no automation, no movement, no game interaction
