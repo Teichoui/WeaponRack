@@ -1,5 +1,5 @@
 --[[
-  WeaponRack/init.lua — Fists of Fu Weapon Rack Puzzle Solver
+  WeaponRack/init.lua — Weapon Rack Puzzle Solver
   Usage: /lua run WeaponRack
 
   THE PUZZLE
