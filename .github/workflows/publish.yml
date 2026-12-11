@@ -44,7 +44,6 @@ jobs:
           REDGUIDES_API_KEY: ${{ secrets.REDGUIDES_API_KEY }}
         with:
           resource_id: ${{ vars.REDGUIDES_RESOURCE_ID }}
-          description: 'REDGUIDES.md'
           version: ${{ github.ref_name }}
           message: 'CHANGELOG.md'
           file: 'release.zip'
