@@ -64,4 +64,3 @@ Move rules:
 ## Notes
 
 - Pure UI tool - no automation, no movement, no game interaction
-- This script was written with Claude (Anthropic). Every line has been reviewed by the author before submission.
