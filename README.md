@@ -2,6 +2,8 @@
 
 FoF Weapon Rack Solver - Savior of Averness, Plane of Guile: Affirmation of Zek
 
+![Weapon Rack Solver](https://raw.githubusercontent.com/Teichoui/WeaponRack/master/.docs/screenshot.png)
+
 ## Features
 
 - Shortest solution via Breadth-First Search
