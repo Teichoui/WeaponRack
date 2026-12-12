@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-11
+
+- Snapshot board before BFS to prevent aliasing the live UI grid
+- Pass isOpen to ImGui.Begin instead of hardcoded true
+
 ## [1.0.0] - 2026-12-11
 
 - Initial release
