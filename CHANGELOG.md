@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.2] - 2026-12-11
+
+- Exit at startup if not in the Affirmation of Zek instance (`poguile_mission`)
+- Exit cleanly if the player leaves the zone mid-session
+- Improved "no solution found" message to suggest double-checking the rack layout in-game
+
 ## [1.0.1] - 2026-12-11
 
 - Snapshot board before BFS to prevent aliasing the live UI grid

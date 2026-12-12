@@ -21,6 +21,11 @@ local mq    = require('mq')
 local ImGui = require('ImGui')
 local bit   = require('bit')
 
+if mq.TLO.Zone.ShortName() ~= 'poguile_mission' then
+    print('\ar[WeaponRack]\ax Not in the Affirmation of Zek instance. Exiting.')
+    mq.exit()
+end
+
 local WEAPON_NAMES = { [0] = 'Empty', [1] = 'Sword', [2] = 'Spear', [3] = 'Axe' }
 local ROW_LABELS   = { 'Top', '2nd', '3rd', 'Bot' }
 
@@ -190,7 +195,7 @@ local function solve(board)
         end
     end
 
-    return nil, 'No solution found'
+    return nil, 'No solution found. Double-check the rack layout in-game.'
 end
 
 local function rackSummary(rack)
@@ -351,6 +356,10 @@ end)
 mq.imgui.init('WeaponRackSolver', render)
 
 while running do
+    if mq.TLO.Zone.ShortName() ~= 'poguile_mission' then
+        running = false
+    end
+
     if wantSolve then
         wantSolve = false
         local ok, movesOrErr, err = pcall(solve, copyBoard(grid))
