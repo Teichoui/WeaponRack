@@ -1,5 +1,14 @@
 ﻿# Changelog
 
+## [1.0.4] - 2026-12-13
+
+- Scan now reads the rack layout live from the game instead of relying only on the manual dropdowns
+- Added a step-by-step solution view: current step shown large, with Back / Done, Next step / Restart controls and the full move list below
+- Added Auto-advance: periodically rescans the racks and advances the current step automatically when it detects the step is complete
+- Snapshot the solution and current step before each auto-advance rescan, and only apply the advance if neither changed during the scan, to avoid a crash if the board is edited mid-scan
+- Scan now stows your currently equipped weapon so you can start the puzzle immediately; Clear re-equips it
+- A validation failure now names the weapon you're holding in mainhand/cursor, if any, instead of just reporting the count mismatch
+
 ## [1.0.3] - 2026-12-12
 
 - Discard the solution if the rack layout changes while it is being solved

@@ -7,9 +7,12 @@ FoF Weapon Rack Solver - Savior of Averness, Plane of Guile: Affirmation of Zek
 ## Features
 
 - Shortest solution via Breadth-First Search
+- Scan reads the rack layout straight from the game, or enter it manually with the dropdowns
 - ImGui grid with color-coded dropdowns for each rack slot
 - Per-rack status (Empty / Sword 2/4 / Mixed / Gap! / done)
 - Live weapon counts and input validation before solving
+- Step-by-step walkthrough (current step, Back/Next/Restart) with optional auto-advance that detects completed steps from the live racks
+- Scan stows your currently equipped weapon so you can start the puzzle right away; Clear hands it back
 
 ## Requirements
 
@@ -41,12 +44,10 @@ The solver window opens automatically. Close the window with X to hide it (the s
 
 ### How to solve a rack
 
-1. Look at your in-game weapon racks.
-2. Set each dropdown to match what you see: rows are Top / 2nd / 3rd / Bot, columns are Rack 1-4 left to right.
-3. Leave slots Empty for any positions that have no weapon.
-4. Click **Solve**. The move list appears below.
-5. Follow the numbered steps (each line is Rack X to Rack Y).
-6. Click **Clear** to reset and enter a new puzzle.
+1. Click **Scan** to read the racks automatically (this also stows your currently equipped weapon so your hands are free), or set the dropdowns manually: rows are Top / 2nd / 3rd / Bot, columns are Rack 1-4 left to right, leaving Empty for any slot with no weapon.
+2. Click **Solve**. The current step is shown large, with the full move list below it.
+3. Follow the step shown (Rack X to Rack Y), then click **Done, Next step** (or let **Auto-advance** detect it from a rescan and move on for you). **Back** and **Restart** are available if you need to re-check a step.
+4. Click **Clear** to reset and re-equip the weapon that was stowed when you clicked Scan.
 
 ## How it works
 
@@ -63,4 +64,4 @@ Move rules:
 
 ## Notes
 
-- Pure UI tool - no automation, no movement, no game interaction
+- Reads the racks and manages only your own weapon slot (stow on Scan, re-equip on Clear); it never navigates or clicks the rack switches for you - you still do every puzzle move yourself

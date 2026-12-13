@@ -8,9 +8,10 @@
   Moves: only the top weapon; place on empty rack or same-type top; never on a full rack.
 
   How to use:
-  1. Match the dropdowns to the racks you see (Top/2nd/3rd/Bot, Rack 1-4 left to right).
-  2. Leave unused slots Empty.
-  3. Click Solve and follow the steps, or Clear to start over.
+  1. Click Scan to read the racks automatically, or enter the layout manually.
+  2. Match the dropdowns to the racks you see (Top/2nd/3rd/Bot, Rack 1-4 left to right).
+  3. Leave unused slots Empty.
+  4. Click Solve and follow the steps, or Clear to start over.
 
   Commands:
   /weaponrack       toggle the window (X closes the window; script keeps running)
@@ -29,6 +30,19 @@ end
 local WEAPON_NAMES = { [0] = 'Empty', [1] = 'Sword', [2] = 'Spear', [3] = 'Axe' }
 local ROW_LABELS   = { 'Top', '2nd', '3rd', 'Bot' }
 
+local RACK_COORDS = {
+    [1] = { x = 1186.3, y = -379.2 },
+    [2] = { x = 1186.3, y = -330.1 },
+    [3] = { x = 1009.6, y = -374.8 },
+    [4] = { x = 1009.4, y = -326.2 },
+}
+
+local SWITCH_WEAPON = {
+    OBJ_MANOR_SWORD = 1,
+    OBJ_MANOR_SPEAR = 2,
+    OBJ_MANOR_AXE   = 3,
+}
+
 local COL_GREY  = ImVec4(0.60, 0.60, 0.60, 1.00)
 local COL_GREEN = ImVec4(0.40, 1.00, 0.40, 1.00)
 local COL_RED   = ImVec4(1.00, 0.40, 0.40, 1.00)
@@ -39,18 +53,24 @@ local W_COLORS  = {
     [3] = ImVec4(1.00, 0.60, 0.20, 1.00),
 }
 
--- grid[rack][slot]: rack 1-4 left to right, slot 1=bottom .. 4=top
+-- grid[rack][slot]: rack 1-4 left to right, slot 1=top .. 4=bottom (bottom is exposed/accessible)
 local grid = {}
 for rack = 1, 4 do
     grid[rack] = { 0, 0, 0, 0 }
 end
 
-local resultMoves = nil
-local resultError = nil
-local isOpen      = true
-local running     = true
-local wantSolve   = false
-local wantClear   = false
+local resultMoves  = nil
+local resultError  = nil
+local solvedBoard  = nil
+local currentStep  = 1
+local autoAdvance  = true
+local lastAutoScan = 0
+local isOpen       = true
+local running      = true
+local wantSolve    = false
+local wantClear    = false
+local wantScan     = false
+local stowedWeapon = nil
 
 local function copyBoard(board)
     local copy = {}
@@ -67,7 +87,7 @@ local function boardKey(board)
         .. table.concat(board[4], ',')
 end
 
--- Returns topSlot, topWeapon (or 0, 0 if empty). Slot 4 is the top of the rack.
+-- Returns topSlot, topWeapon (or 0, 0 if empty). Slot 4 is the exposed/accessible one.
 local function rackTop(board, rack)
     for slot = 4, 1, -1 do
         local weapon = board[rack][slot]
@@ -99,14 +119,9 @@ end
 local function validate(board)
     local counts = { [1] = 0, [2] = 0, [3] = 0 }
     for rack = 1, 4 do
-        local sawEmpty = false
         for slot = 1, 4 do
             local weapon = board[rack][slot]
-            if weapon == 0 then
-                sawEmpty = true
-            elseif sawEmpty then
-                return nil, 'Rack ' .. rack .. ' has empty slot below a weapon. Stack from the bottom.'
-            elseif weapon >= 1 and weapon <= 3 then
+            if weapon >= 1 and weapon <= 3 then
                 counts[weapon] = counts[weapon] + 1
             end
         end
@@ -126,6 +141,14 @@ local function applyMove(board, fromRack, toRack)
     nextBoard[fromRack][fromSlot] = 0
     nextBoard[toRack][toSlot + 1] = weapon
     return nextBoard, weapon
+end
+
+local function applyMoves(board, moves, count)
+    local result = board
+    for index = 1, count do
+        result = applyMove(result, moves[index].src, moves[index].dst)
+    end
+    return result
 end
 
 local function solve(board)
@@ -219,6 +242,197 @@ local function rackSummary(rack)
     return WEAPON_NAMES[firstWeapon] .. ' (' .. weaponCount .. '/4)'
 end
 
+local function logDebug(line)
+    print(line)
+    local file = io.open('C:\\Users\\rhick\\Desktop\\MQ\\lua\\WeaponRack\\debug.log', 'a')
+    if file then
+        file:write(line, '\n')
+        file:close()
+    end
+end
+
+local function readBoardFromGame(quiet)
+    local rackWeapons = { {}, {}, {}, {} }
+    local foundAny = false
+
+    for id = 0, 1500 do
+        local sw = mq.TLO.Switch(id)
+        if sw and sw.ID() then
+            local name = sw.Name()
+            local weapon = name and SWITCH_WEAPON[name]
+            if weapon then
+                local x, y, z = sw.X(), sw.Y(), sw.Z()
+                local bestRack, bestDist = nil, 10 * 10
+                for rack = 1, 4 do
+                    local coord = RACK_COORDS[rack]
+                    local dx, dy = x - coord.x, y - coord.y
+                    local dist = dx * dx + dy * dy
+                    if dist < bestDist then
+                        bestDist = dist
+                        bestRack = rack
+                    end
+                end
+                if not quiet then
+                    logDebug('[WeaponRack] switch ' .. id .. ' ' .. name .. ' x=' .. x .. ' y=' .. y .. ' z=' .. z
+                        .. ' -> rack ' .. tostring(bestRack) .. ' dist=' .. math.sqrt(bestDist))
+                end
+                if bestRack then
+                    foundAny = true
+                    local list = rackWeapons[bestRack]
+                    list[#list + 1] = { weapon = weapon, z = z }
+                end
+            end
+        end
+    end
+
+    if not foundAny then
+        return nil, 'No weapons found on the racks. Start the event first.'
+    end
+
+    local board = {}
+    local overfullRacks = {}
+    for rack = 1, 4 do
+        local list = rackWeapons[rack]
+        table.sort(list, function(a, b) return a.z > b.z end)
+        if not quiet then
+            for slot, entry in ipairs(list) do
+                logDebug('[WeaponRack] rack ' .. rack .. ' slot ' .. slot .. ': ' .. WEAPON_NAMES[entry.weapon] .. ' z=' .. entry.z)
+            end
+        end
+        if #list > 4 then
+            overfullRacks[#overfullRacks + 1] = rack
+        else
+            board[rack] = { 0, 0, 0, 0 }
+            for slot = 1, #list do
+                board[rack][slot] = list[slot].weapon
+            end
+        end
+    end
+
+    if #overfullRacks > 0 then
+        return nil, 'More than 4 weapons on rack ' .. table.concat(overfullRacks, ', ') .. '.'
+    end
+
+    return board
+end
+
+-- Looks at mainhand/cursor for a puzzle weapon, so a validate() count mismatch can name it.
+local function describeHeldWeapon()
+    local held = mq.TLO.Me.Inventory('mainhand')
+    local heldName = held and held() and held.Name()
+    if not heldName then
+        local cursor = mq.TLO.Cursor
+        heldName = cursor and cursor() and cursor.Name()
+    end
+    if not heldName then return nil end
+
+    for weapon = 1, 3 do
+        if heldName:lower():find(WEAPON_NAMES[weapon]:lower(), 1, true) then
+            return heldName, WEAPON_NAMES[weapon]
+        end
+    end
+    return nil
+end
+
+local function findFreeBagSlot()
+    for bag = 1, 10 do
+        local bagItem = mq.TLO.Me.Inventory('pack' .. bag)
+        if bagItem and bagItem() then
+            local size = bagItem.Container()
+            if size and size > 0 then
+                for slot = 1, size do
+                    local inner = bagItem.Item(slot)
+                    if not inner or not inner() then return bag, slot end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function unequipMainhand()
+    local inv = mq.TLO.Me.Inventory('mainhand')
+    if not inv or not inv() then return end
+    local name = inv.Name()
+
+    local freeBag, freeSlot = findFreeBagSlot()
+    if not freeBag then
+        logDebug('[WeaponRack] could not stow ' .. name .. ' before scan: no free bag slot')
+        return
+    end
+
+    mq.cmd('/itemnotify mainhand leftmouseup')
+    mq.delay(300)
+    if not mq.TLO.Cursor() then
+        logDebug('[WeaponRack] failed to pick up ' .. name .. ' from mainhand before scan')
+        return
+    end
+
+    mq.cmdf('/itemnotify in pack%d %d leftmouseup', freeBag, freeSlot)
+    mq.delay(500)
+    logDebug('[WeaponRack] unequipped ' .. name .. ' before scan, stowed in pack' .. freeBag .. ' slot ' .. freeSlot)
+    stowedWeapon = name
+end
+
+local function reequipMainhand(name)
+    if not name then return end
+    local found = mq.TLO.FindItem('=' .. name)
+    if not found or not found() then
+        logDebug('[WeaponRack] could not find ' .. name .. ' in bags to re-equip')
+        return
+    end
+
+    local bag, inner = found.ItemSlot(), found.ItemSlot2()
+    if inner and inner >= 0 then
+        mq.cmdf('/itemnotify in pack%d %d leftmouseup', bag - 22, inner + 1)
+    else
+        mq.cmdf('/itemnotify %d leftmouseup', bag)
+    end
+    mq.delay(350)
+    if not mq.TLO.Cursor() then
+        logDebug('[WeaponRack] failed to pick up ' .. name .. ' from bags to re-equip')
+        return
+    end
+
+    mq.cmd('/itemnotify mainhand leftmouseup')
+    mq.delay(450)
+    local nowWorn = mq.TLO.Me.Inventory('mainhand')
+    local wornName = nowWorn and nowWorn() and nowWorn.Name()
+    if wornName and wornName:lower() == name:lower() then
+        logDebug('[WeaponRack] re-equipped ' .. name)
+    else
+        logDebug('[WeaponRack] re-equip did not take -- mainhand shows ' .. tostring(wornName or 'empty') .. ', expected ' .. name)
+    end
+end
+
+local function scanRacks()
+    resultMoves = nil
+    resultError = nil
+    solvedBoard = nil
+    currentStep = 1
+
+    unequipMainhand()
+
+    local board, err = readBoardFromGame()
+    if not board then
+        resultError = err
+        logDebug('[WeaponRack] ' .. err)
+        return
+    end
+
+    grid = board
+    local valid, validErr = validate(grid)
+    if not valid then
+        local heldName, heldType = describeHeldWeapon()
+        if heldType then
+            validErr = validErr .. ' -- you appear to be holding ' .. heldName
+                .. ' (' .. heldType .. '); place it on a rack and scan again.'
+        end
+        resultError = validErr
+        logDebug('[WeaponRack] validate failed: ' .. validErr)
+    end
+end
+
 local function render()
     if not isOpen then return end
 
@@ -248,7 +462,7 @@ local function render()
         ImGui.TableHeadersRow()
 
         for displayRow = 0, 3 do
-            local slot = 4 - displayRow
+            local slot = displayRow + 1
             ImGui.TableNextRow()
             ImGui.TableNextColumn()
             ImGui.TextDisabled(ROW_LABELS[displayRow + 1])
@@ -269,6 +483,8 @@ local function render()
                             grid[rack][slot] = code
                             resultMoves = nil
                             resultError = nil
+                            solvedBoard = nil
+                            currentStep = 1
                         end
                         if weapon == code then ImGui.SetItemDefaultFocus() end
                         ImGui.PopStyleColor()
@@ -299,6 +515,10 @@ local function render()
     if ImGui.Button('  Solve  ') then wantSolve = true end
     ImGui.SameLine()
     if ImGui.Button('  Clear  ') then wantClear = true end
+    ImGui.SameLine()
+    if ImGui.Button('  Scan  ') then wantScan = true end
+    ImGui.SameLine(0, 20)
+    autoAdvance = ImGui.Checkbox('Auto-advance (reads the racks for you)', autoAdvance)
 
     local counts = { [1] = 0, [2] = 0, [3] = 0 }
     for rack = 1, 4 do
@@ -325,13 +545,40 @@ local function render()
     elseif resultMoves then
         if #resultMoves == 0 then
             ImGui.TextColored(COL_GREEN, 'Already solved!')
-        else
-            local plural = #resultMoves == 1 and '' or 's'
-            ImGui.Text('Solution: ' .. #resultMoves .. ' move' .. plural)
+        elseif currentStep > #resultMoves then
+            ImGui.TextColored(COL_GREEN, 'All ' .. #resultMoves .. ' moves done!')
             ImGui.Spacing()
-            for index, move in ipairs(resultMoves) do
-                local line = index .. '.  R' .. move.src .. ' to R' .. move.dst
-                    .. '    (' .. WEAPON_NAMES[move.code] .. ')'
+            if ImGui.Button('  Restart  ') then currentStep = 1 end
+        else
+            local move = resultMoves[currentStep]
+            ImGui.Text('Step ' .. currentStep .. ' of ' .. #resultMoves .. ':')
+            ImGui.SetWindowFontScale(1.5)
+            ImGui.TextColored(W_COLORS[move.code],
+                'Take ' .. WEAPON_NAMES[move.code] .. ' off Rack ' .. move.src .. ', put on Rack ' .. move.dst)
+            ImGui.SetWindowFontScale(1.0)
+            ImGui.Spacing()
+
+            if currentStep > 1 then
+                if ImGui.Button('  < Back  ') then currentStep = currentStep - 1 end
+                ImGui.SameLine()
+            end
+            if ImGui.Button('  Done, Next step >  ') then currentStep = currentStep + 1 end
+            ImGui.SameLine()
+            if ImGui.Button('  Restart  ') then currentStep = 1 end
+        end
+
+        ImGui.Spacing()
+        ImGui.Separator()
+        ImGui.Spacing()
+        ImGui.TextDisabled('Full list (current step marked):')
+        for index, move in ipairs(resultMoves) do
+            local line = index .. '.  R' .. move.src .. ' to R' .. move.dst
+                .. '    (' .. WEAPON_NAMES[move.code] .. ')'
+            if index < currentStep then
+                ImGui.TextDisabled(line .. '  [done]')
+            elseif index == currentStep then
+                ImGui.TextColored(COL_GREEN, '>>  ' .. line)
+            else
                 ImGui.TextColored(W_COLORS[move.code], line)
             end
         end
@@ -366,8 +613,12 @@ while running do
         if boardKey(board) == boardKey(grid) then
             if solveOk then
                 resultMoves, resultError = solveResult, solveErr
+                solvedBoard = not solveErr and board or nil
+                currentStep = 1
+                if solveErr then logDebug('[WeaponRack] solve failed: ' .. solveErr) end
             else
-                resultMoves, resultError = nil, 'Internal error: ' .. tostring(solveResult)
+                resultMoves, resultError, solvedBoard = nil, 'Internal error: ' .. tostring(solveResult), nil
+                logDebug('[WeaponRack] ' .. resultError)
             end
         end
     end
@@ -379,6 +630,29 @@ while running do
         end
         resultMoves = nil
         resultError = nil
+        solvedBoard = nil
+        currentStep = 1
+        reequipMainhand(stowedWeapon)
+        stowedWeapon = nil
+    end
+
+    if wantScan then
+        wantScan = false
+        scanRacks()
+    end
+
+    if autoAdvance and resultMoves and solvedBoard and currentStep <= #resultMoves
+        and (mq.gettime() - lastAutoScan) >= 1000 then
+        lastAutoScan = mq.gettime()
+        local snapshotBoard, snapshotMoves, snapshotStep = solvedBoard, resultMoves, currentStep
+        local actual = readBoardFromGame(true)
+        if actual and solvedBoard == snapshotBoard and resultMoves == snapshotMoves and currentStep == snapshotStep then
+            local expected = applyMoves(snapshotBoard, snapshotMoves, snapshotStep)
+            if boardKey(actual) == boardKey(expected) then
+                currentStep = currentStep + 1
+                logDebug('[WeaponRack] auto-advance: step ' .. (currentStep - 1) .. ' detected complete')
+            end
+        end
     end
 
     mq.delay(100)
