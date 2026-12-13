@@ -14,7 +14,7 @@ FoF Weapon Rack Solver - Savior of Averness, Plane of Guile: Affirmation of Zek
 ## Requirements
 
 - MacroQuest with Lua support
-- Must be run from inside the Affirmation of Zek mission instance — the script exits automatically if you are not in the correct zone
+- Must be run from inside the Affirmation of Zek mission instance; the script exits automatically if you are not in the correct zone
 
 ## Install
 

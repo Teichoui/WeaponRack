@@ -1,4 +1,9 @@
-# Changelog
+﻿# Changelog
+
+## [1.0.3] - 2026-12-12
+
+- Discard the solution if the rack layout changes while it is being solved
+- Print a message when the script exits because the player left the zone
 
 ## [1.0.2] - 2026-12-11
 
@@ -18,9 +23,9 @@
 - ImGui input grid with per-slot weapon dropdowns
 - Rack summary and weapon count display
 - Validation for gaps and weapon counts
-- Solve/Clear run outside the ImGui render callback — no work on the draw thread
+- Solve/Clear run outside the ImGui render callback; no work on the draw thread
 - X hides the window only; script keeps running
 - `/weaponrack` toggles window; `/weaponrack end` exits (or `/lua stop WeaponRack`)
-- Board stored as plain table — no bit-packing
+- Board stored as plain table; no bit-packing
 - Readable variable names throughout (rack, slot, weapon, fromRack, toRack)
 - Move steps shown as R1 to R2 format, no arrows

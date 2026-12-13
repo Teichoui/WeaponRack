@@ -21,7 +21,7 @@ local mq    = require('mq')
 local ImGui = require('ImGui')
 local bit   = require('bit')
 
-if mq.TLO.Zone.ShortName() ~= 'poguile_mission' then
+if (mq.TLO.Zone.ShortName() or '') ~= 'poguile_mission' then
     print('\ar[WeaponRack]\ax Not in the Affirmation of Zek instance. Exiting.')
     mq.exit()
 end
@@ -29,12 +29,9 @@ end
 local WEAPON_NAMES = { [0] = 'Empty', [1] = 'Sword', [2] = 'Spear', [3] = 'Axe' }
 local ROW_LABELS   = { 'Top', '2nd', '3rd', 'Bot' }
 
-local WIN_SIZE  = ImVec2(590, 520)
-local TBL_FLAGS = bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.SizingFixedFit)
 local COL_GREY  = ImVec4(0.60, 0.60, 0.60, 1.00)
 local COL_GREEN = ImVec4(0.40, 1.00, 0.40, 1.00)
 local COL_RED   = ImVec4(1.00, 0.40, 0.40, 1.00)
-local COL_ERR   = ImVec4(1.00, 0.30, 0.30, 1.00)
 local W_COLORS  = {
     [0] = ImVec4(0.45, 0.45, 0.45, 0.70),
     [1] = ImVec4(0.55, 0.75, 1.00, 1.00),
@@ -132,8 +129,8 @@ local function applyMove(board, fromRack, toRack)
 end
 
 local function solve(board)
-    local ok, err = validate(board)
-    if not ok then return nil, err end
+    local valid, validErr = validate(board)
+    if not valid then return nil, validErr end
     if isGoal(board) then return {}, nil end
 
     local startKey = boardKey(board)
@@ -199,7 +196,7 @@ local function solve(board)
 end
 
 local function rackSummary(rack)
-    local first, count, mixed = 0, 0, false
+    local firstWeapon, weaponCount, mixed = 0, 0, false
     local sawEmpty, hasGap = false, false
     for slot = 1, 4 do
         local weapon = grid[rack][slot]
@@ -207,25 +204,25 @@ local function rackSummary(rack)
             sawEmpty = true
         else
             if sawEmpty then hasGap = true end
-            count = count + 1
-            if first == 0 then
-                first = weapon
-            elseif weapon ~= first then
+            weaponCount = weaponCount + 1
+            if firstWeapon == 0 then
+                firstWeapon = weapon
+            elseif weapon ~= firstWeapon then
                 mixed = true
             end
         end
     end
     if hasGap then return 'Gap!' end
-    if count == 0 then return 'Empty' end
+    if weaponCount == 0 then return 'Empty' end
     if mixed then return 'Mixed' end
-    if count == 4 then return WEAPON_NAMES[first] .. ' [done]' end
-    return WEAPON_NAMES[first] .. ' (' .. count .. '/4)'
+    if weaponCount == 4 then return WEAPON_NAMES[firstWeapon] .. ' [done]' end
+    return WEAPON_NAMES[firstWeapon] .. ' (' .. weaponCount .. '/4)'
 end
 
 local function render()
     if not isOpen then return end
 
-    ImGui.SetNextWindowSize(WIN_SIZE, ImGuiCond.FirstUseEver)
+    ImGui.SetNextWindowSize(ImVec2(590, 520), ImGuiCond.FirstUseEver)
     local open, draw = ImGui.Begin('Weapon Rack Solver##WRS', isOpen)
     if not open then
         isOpen = false
@@ -243,7 +240,7 @@ local function render()
     ImGui.Text('Enter rack contents (match what you see in game)')
     ImGui.Spacing()
 
-    if ImGui.BeginTable('##input', 5, TBL_FLAGS) then
+    if ImGui.BeginTable('##input', 5, bit.bor(ImGuiTableFlags.Borders, ImGuiTableFlags.SizingFixedFit)) then
         ImGui.TableSetupColumn('', ImGuiTableColumnFlags.WidthFixed, labelWidth)
         for rack = 1, 4 do
             ImGui.TableSetupColumn('Rack ' .. rack, ImGuiTableColumnFlags.WidthFixed, rackWidth)
@@ -324,7 +321,7 @@ local function render()
     ImGui.Spacing()
 
     if resultError then
-        ImGui.TextColored(COL_ERR, 'Error: ' .. resultError)
+        ImGui.TextColored(ImVec4(1.00, 0.30, 0.30, 1.00), 'Error: ' .. resultError)
     elseif resultMoves then
         if #resultMoves == 0 then
             ImGui.TextColored(COL_GREEN, 'Already solved!')
@@ -356,17 +353,22 @@ end)
 mq.imgui.init('WeaponRackSolver', render)
 
 while running do
-    if mq.TLO.Zone.ShortName() ~= 'poguile_mission' then
+    local zoneName = mq.TLO.Zone.ShortName() or ''
+    if zoneName ~= '' and zoneName ~= 'poguile_mission' then
+        print('\ar[WeaponRack]\ax Left the Affirmation of Zek instance. Exiting.')
         running = false
     end
 
     if wantSolve then
         wantSolve = false
-        local ok, movesOrErr, err = pcall(solve, copyBoard(grid))
-        if ok then
-            resultMoves, resultError = movesOrErr, err
-        else
-            resultMoves, resultError = nil, 'Internal error: ' .. tostring(movesOrErr)
+        local board = copyBoard(grid)
+        local solveOk, solveResult, solveErr = pcall(solve, board)
+        if boardKey(board) == boardKey(grid) then
+            if solveOk then
+                resultMoves, resultError = solveResult, solveErr
+            else
+                resultMoves, resultError = nil, 'Internal error: ' .. tostring(solveResult)
+            end
         end
     end
 
