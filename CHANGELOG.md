@@ -1,5 +1,27 @@
 ﻿# Changelog
 
+## [1.0.7] - 2026-12-13
+
+- New opt-in "Pause my automation on Scan" checkbox: pauses CWTN plugins, RGMercs and others through MQ2Boxr, and unpauses them on Clear or exit (only if the script was the one that paused them)
+- Checkbox settings (auto-advance, pause, stow, and the stow confirmation) are now saved per character to `WeaponRack_<name>.lua` in your MQ config folder
+- Stowing your weapon on Scan is now an opt-in checkbox (off by default) with a one-time confirmation
+- Scan now reads and validates the racks before touching your inventory, and never stows a puzzle weapon as your own
+- Stow and re-equip check that the cursor is empty first, pick a bag large enough for the weapon, and confirm the move landed
+- Your stowed weapon is re-equipped on `/weaponrack end` and when leaving the zone, not just on Clear
+- Restored the check that rejects a manually entered rack with an empty slot above a weapon
+- Removed the debug log file and the per-switch Scan output
+- Detailed messages (scan and solve errors, auto-advance steps) are now off by default; `/weaponrack debug` turns them on and the choice is saved
+- Auto-advance now rechecks only the weapon switches found by the last full scan instead of scanning every switch ID each second, and falls back to a full scan if any of them changed or fewer than 12 are found
+- Re-equip no longer swaps out something already in your main hand, and a failed stow puts your weapon back in your hand instead of leaving it on the cursor
+- If re-equip can't run (for example you are holding a puzzle weapon), the script keeps track of your stowed weapon so Clear can try again, and tells you which bag slot it is in
+- Re-equip takes your weapon from the exact bag slot it was stowed in, so a same-named item elsewhere isn't picked up instead
+- A second Scan no longer stows a different weapon over one that is already stowed
+- Item moves now wait for the cursor or main hand to update instead of a fixed delay, so a slow server doesn't cause false failures
+- Auto-advance skips reading the racks while you carry a puzzle weapon, so it no longer does a full switch scan every second mid-move
+- Held-weapon checks match the exact Manor Sword, Manor Spear and Manor Axe names
+- Rack summaries and weapon counts are only recalculated when the layout changes, not every frame
+- README: documented saved settings and `/weaponrack debug`, and noted that `/lua stop` skips re-equip and unpause, so `/weaponrack end` is the way to exit
+
 ## [1.0.6] - 2026-12-13
 
 - Updated rack coordinates to the more precise map-sourced values

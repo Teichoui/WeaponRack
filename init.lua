@@ -16,6 +16,7 @@
   Commands:
   /weaponrack       toggle the window (X closes the window; script keeps running)
   /weaponrack end   exit the script
+  /weaponrack debug toggle detailed debug messages (saved)
 ]]
 
 local mq    = require('mq')
@@ -71,6 +72,17 @@ local wantSolve    = false
 local wantClear    = false
 local wantScan     = false
 local stowedWeapon = nil
+local stowedBag    = nil
+local stowedSlot   = nil
+local rackSummaries = nil
+local weaponCounts = nil
+local stowOnScan   = false
+local stowConfirmed = false
+local weaponSwitchIds = nil
+local pauseOnScan  = false
+local pausedByScript = false
+local wantSave     = false
+local debugMode    = false
 
 local function copyBoard(board)
     local copy = {}
@@ -119,9 +131,15 @@ end
 local function validate(board)
     local counts = { [1] = 0, [2] = 0, [3] = 0 }
     for rack = 1, 4 do
+        local sawEmpty = false
         for slot = 1, 4 do
             local weapon = board[rack][slot]
-            if weapon >= 1 and weapon <= 3 then
+            if weapon == 0 then
+                sawEmpty = true
+            else
+                if sawEmpty then
+                    return nil, 'Rack ' .. rack .. ' has an empty slot above a weapon'
+                end
                 counts[weapon] = counts[weapon] + 1
             end
         end
@@ -242,48 +260,91 @@ local function rackSummary(rack)
     return WEAPON_NAMES[firstWeapon] .. ' (' .. weaponCount .. '/4)'
 end
 
-local function logDebug(line)
+local function logMessage(line)
     print(line)
-    local file = io.open('C:\\Users\\rhick\\Desktop\\MQ\\lua\\WeaponRack\\debug.log', 'a')
-    if file then
-        file:write(line, '\n')
-        file:close()
-    end
 end
 
-local function readBoardFromGame(quiet)
-    local rackWeapons = { {}, {}, {}, {} }
-    local foundAny = false
+local function logDebug(line)
+    if debugMode then print(line) end
+end
 
-    for id = 0, 1500 do
-        local sw = mq.TLO.Switch(id)
-        if sw and sw.ID() then
-            local name = sw.Name()
-            local weapon = name and SWITCH_WEAPON[name]
-            if weapon then
-                local x, y, z = sw.X(), sw.Y(), sw.Z()
-                local bestRack, bestDist = nil, 10 * 10
-                for rack = 1, 4 do
-                    local coord = RACK_COORDS[rack]
-                    local dx, dy = x - coord.x, y - coord.y
-                    local dist = dx * dx + dy * dy
-                    if dist < bestDist then
-                        bestDist = dist
-                        bestRack = rack
-                    end
-                end
-                if not quiet then
-                    logDebug('[WeaponRack] switch ' .. id .. ' ' .. name .. ' x=' .. x .. ' y=' .. y .. ' z=' .. z
-                        .. ' -> rack ' .. tostring(bestRack) .. ' dist=' .. math.sqrt(bestDist))
-                end
-                if bestRack then
-                    foundAny = true
-                    local list = rackWeapons[bestRack]
-                    list[#list + 1] = { weapon = weapon, z = z }
-                end
-            end
+local function settingsFile()
+    return 'WeaponRack_' .. (mq.TLO.Me.Name() or 'Unknown') .. '.lua'
+end
+
+local function loadSettings()
+    local configData = loadfile(mq.configDir .. '/' .. settingsFile())
+    if not configData then return end
+    local settings = configData()
+    if type(settings) ~= 'table' then return end
+    autoAdvance   = settings.autoAdvance ~= false
+    pauseOnScan   = settings.pauseOnScan == true
+    stowOnScan    = settings.stowOnScan == true
+    stowConfirmed = settings.stowConfirmed == true
+    debugMode     = settings.debugMode == true
+end
+
+local function saveSettings()
+    mq.pickle(settingsFile(), {
+        autoAdvance   = autoAdvance,
+        pauseOnScan   = pauseOnScan,
+        stowOnScan    = stowOnScan,
+        stowConfirmed = stowConfirmed,
+        debugMode     = debugMode,
+    })
+end
+
+local function addWeaponSwitch(switch, rackWeapons)
+    local weapon = SWITCH_WEAPON[switch.Name() or '']
+    if not weapon then return false end
+
+    local x, y, z = switch.X(), switch.Y(), switch.Z()
+    local bestRack, bestDist = nil, 10 * 10
+    for rack = 1, 4 do
+        local coord = RACK_COORDS[rack]
+        local dx, dy = x - coord.x, y - coord.y
+        local dist = dx * dx + dy * dy
+        if dist < bestDist then
+            bestDist = dist
+            bestRack = rack
         end
     end
+    if not bestRack then return false end
+
+    local list = rackWeapons[bestRack]
+    list[#list + 1] = { weapon = weapon, z = z }
+    return true
+end
+
+local function collectRackWeapons()
+    if weaponSwitchIds then
+        local rackWeapons = { {}, {}, {}, {} }
+        local cacheValid = true
+        for _, id in ipairs(weaponSwitchIds) do
+            local switch = mq.TLO.Switch(id)
+            if not (switch and switch.ID() and addWeaponSwitch(switch, rackWeapons)) then
+                cacheValid = false
+                break
+            end
+        end
+        if cacheValid then return rackWeapons end
+    end
+
+    local rackWeapons = { {}, {}, {}, {} }
+    local foundIds = {}
+    for id = 0, 1500 do
+        local switch = mq.TLO.Switch(id)
+        if switch and switch.ID() and addWeaponSwitch(switch, rackWeapons) then
+            foundIds[#foundIds + 1] = id
+        end
+    end
+    weaponSwitchIds = #foundIds == 12 and foundIds or nil
+    return rackWeapons
+end
+
+local function readBoardFromGame()
+    local rackWeapons = collectRackWeapons()
+    local foundAny = #rackWeapons[1] + #rackWeapons[2] + #rackWeapons[3] + #rackWeapons[4] > 0
 
     if not foundAny then
         return nil, 'No weapons found on the racks. Start the event first.'
@@ -293,12 +354,7 @@ local function readBoardFromGame(quiet)
     local overfullRacks = {}
     for rack = 1, 4 do
         local list = rackWeapons[rack]
-        table.sort(list, function(a, b) return a.z > b.z end)
-        if not quiet then
-            for slot, entry in ipairs(list) do
-                logDebug('[WeaponRack] rack ' .. rack .. ' slot ' .. slot .. ': ' .. WEAPON_NAMES[entry.weapon] .. ' z=' .. entry.z)
-            end
-        end
+        table.sort(list, function(first, second) return first.z > second.z end)
         if #list > 4 then
             overfullRacks[#overfullRacks + 1] = rack
         else
@@ -327,22 +383,25 @@ local function describeHeldWeapon()
     if not heldName then return nil end
 
     for weapon = 1, 3 do
-        if heldName:lower():find(WEAPON_NAMES[weapon]:lower(), 1, true) then
+        if heldName == 'Manor ' .. WEAPON_NAMES[weapon] then
             return heldName, WEAPON_NAMES[weapon]
         end
     end
     return nil
 end
 
-local function findFreeBagSlot()
+local function findFreeBagSlot(minSize)
     for bag = 1, 12 do
         local bagItem = mq.TLO.Me.Inventory('pack' .. bag)
         if bagItem and bagItem() then
-            local size = bagItem.Container()
-            if size and size > 0 then
-                for slot = 1, size do
-                    local inner = bagItem.Item(slot)
-                    if not inner or not inner() then return bag, slot end
+            local capacity = bagItem.SizeCapacity()
+            if not minSize or (capacity and capacity >= minSize) then
+                local size = bagItem.Container()
+                if size and size > 0 then
+                    for slot = 1, size do
+                        local inner = bagItem.Item(slot)
+                        if not inner or not inner() then return bag, slot end
+                    end
                 end
             end
         end
@@ -354,55 +413,121 @@ local function unequipMainhand()
     local inv = mq.TLO.Me.Inventory('mainhand')
     if not inv or not inv() then return end
     local name = inv.Name()
+    local size = inv.Size()
 
-    local freeBag, freeSlot = findFreeBagSlot()
+    if stowedWeapon then
+        logMessage('[WeaponRack] not stowing ' .. name .. ': ' .. stowedWeapon .. ' is already stowed; click Clear first')
+        return
+    end
+    if describeHeldWeapon() then
+        logMessage('[WeaponRack] not stowing ' .. name .. ': it is a puzzle weapon, put it on a rack')
+        return
+    end
+    if mq.TLO.Cursor() then
+        logMessage('[WeaponRack] could not stow ' .. name .. ': cursor is not empty')
+        return
+    end
+
+    local freeBag, freeSlot = findFreeBagSlot(size)
     if not freeBag then
-        logDebug('[WeaponRack] could not stow ' .. name .. ' before scan: no free bag slot')
+        logMessage('[WeaponRack] could not stow ' .. name .. ': no free bag slot large enough')
         return
     end
 
     mq.cmd('/itemnotify mainhand leftmouseup')
-    mq.delay(300)
+    mq.delay(2000, function() return mq.TLO.Cursor() ~= nil end)
     if not mq.TLO.Cursor() then
-        logDebug('[WeaponRack] failed to pick up ' .. name .. ' from mainhand before scan')
+        logMessage('[WeaponRack] failed to pick up ' .. name .. ' from your main hand')
         return
     end
 
     mq.cmdf('/itemnotify in pack%d %d leftmouseup', freeBag, freeSlot)
-    mq.delay(500)
-    logDebug('[WeaponRack] unequipped ' .. name .. ' before scan, stowed in pack' .. freeBag .. ' slot ' .. freeSlot)
+    mq.delay(2000, function() return mq.TLO.Cursor() == nil end)
+    if mq.TLO.Cursor() then
+        mq.cmd('/itemnotify mainhand leftmouseup')
+        mq.delay(2000, function() return mq.TLO.Cursor() == nil end)
+        if mq.TLO.Cursor() then
+            logMessage('[WeaponRack] failed to stow ' .. name .. '; it is still on your cursor')
+        else
+            logMessage('[WeaponRack] failed to stow ' .. name .. '; put it back in your main hand')
+        end
+        return
+    end
+    logMessage('[WeaponRack] stowed ' .. name .. ' in pack' .. freeBag .. ' slot ' .. freeSlot)
     stowedWeapon = name
+    stowedBag = freeBag
+    stowedSlot = freeSlot
 end
 
-local function reequipMainhand(name)
-    if not name then return end
-    local found = mq.TLO.FindItem('=' .. name)
-    if not found or not found() then
-        logDebug('[WeaponRack] could not find ' .. name .. ' in bags to re-equip')
+local function reequipMainhand()
+    if not stowedWeapon then return end
+    local name = stowedWeapon
+    local whereStowed = ' (in pack' .. stowedBag .. ' slot ' .. stowedSlot .. ')'
+    if mq.TLO.Cursor() then
+        logMessage('[WeaponRack] cannot re-equip ' .. name .. whereStowed .. ': cursor is not empty')
+        return
+    end
+    local worn = mq.TLO.Me.Inventory('mainhand')
+    if worn and worn() then
+        logMessage('[WeaponRack] cannot re-equip ' .. name .. whereStowed .. ': main hand holds ' .. tostring(worn.Name()))
         return
     end
 
-    local bag, inner = found.ItemSlot(), found.ItemSlot2()
-    if inner and inner >= 0 then
-        mq.cmdf('/itemnotify in pack%d %d leftmouseup', bag - 22, inner + 1)
+    local stowedItem = mq.TLO.Me.Inventory('pack' .. stowedBag).Item(stowedSlot)
+    if stowedItem and stowedItem.Name() == name then
+        mq.cmdf('/itemnotify in pack%d %d leftmouseup', stowedBag, stowedSlot)
     else
-        mq.cmdf('/itemnotify %d leftmouseup', bag)
+        local found = mq.TLO.FindItem('=' .. name)
+        if not found or not found() then
+            logMessage('[WeaponRack] could not find ' .. name .. ' in your bags to re-equip')
+            return
+        end
+        local bag, inner = found.ItemSlot(), found.ItemSlot2()
+        if inner and inner >= 0 then
+            mq.cmdf('/itemnotify in pack%d %d leftmouseup', bag - 22, inner + 1)
+        else
+            mq.cmdf('/itemnotify %d leftmouseup', bag)
+        end
     end
-    mq.delay(350)
+    mq.delay(2000, function() return mq.TLO.Cursor() ~= nil end)
     if not mq.TLO.Cursor() then
-        logDebug('[WeaponRack] failed to pick up ' .. name .. ' from bags to re-equip')
+        logMessage('[WeaponRack] failed to pick up ' .. name .. whereStowed .. ' to re-equip')
         return
     end
 
     mq.cmd('/itemnotify mainhand leftmouseup')
-    mq.delay(450)
-    local nowWorn = mq.TLO.Me.Inventory('mainhand')
-    local wornName = nowWorn and nowWorn() and nowWorn.Name()
-    if wornName and wornName:lower() == name:lower() then
-        logDebug('[WeaponRack] re-equipped ' .. name)
+    mq.delay(2000, function() return mq.TLO.Me.Inventory('mainhand').Name() == name end)
+    local wornName = mq.TLO.Me.Inventory('mainhand').Name()
+    if wornName == name then
+        logMessage('[WeaponRack] re-equipped ' .. name)
+        stowedWeapon = nil
+        stowedBag = nil
+        stowedSlot = nil
     else
-        logDebug('[WeaponRack] re-equip did not take -- mainhand shows ' .. tostring(wornName or 'empty') .. ', expected ' .. name)
+        logMessage('[WeaponRack] re-equip did not take; main hand shows ' .. tostring(wornName or 'empty') .. ', expected ' .. name)
     end
+end
+
+local function pauseAutomation()
+    if not mq.TLO.Plugin('mq2boxr').IsLoaded() then
+        logMessage('[WeaponRack] MQ2Boxr is not loaded, so your automation was not paused')
+        return
+    end
+    if mq.TLO.Boxr.Paused() then return end
+
+    mq.cmd('/boxr pause')
+    mq.delay(1000, function() return mq.TLO.Boxr.Paused() == true end)
+    if mq.TLO.Boxr.Paused() then
+        pausedByScript = true
+    else
+        logMessage('[WeaponRack] /boxr pause did not take; is a CWTN plugin or RGMercs running?')
+    end
+end
+
+local function resumeAutomation()
+    if not pausedByScript then return end
+    pausedByScript = false
+    mq.cmd('/boxr unpause')
 end
 
 local function scanRacks()
@@ -410,8 +535,9 @@ local function scanRacks()
     resultError = nil
     solvedBoard = nil
     currentStep = 1
+    weaponSwitchIds = nil
 
-    unequipMainhand()
+    if pauseOnScan then pauseAutomation() end
 
     local board, err = readBoardFromGame()
     if not board then
@@ -421,16 +547,20 @@ local function scanRacks()
     end
 
     grid = board
+    rackSummaries = nil
     local valid, validErr = validate(grid)
     if not valid then
         local heldName, heldType = describeHeldWeapon()
         if heldType then
-            validErr = validErr .. ' -- you appear to be holding ' .. heldName
+            validErr = validErr .. '. You appear to be holding ' .. heldName
                 .. ' (' .. heldType .. '); place it on a rack and scan again.'
         end
         resultError = validErr
         logDebug('[WeaponRack] validate failed: ' .. validErr)
+        return
     end
+
+    if stowOnScan then unequipMainhand() end
 end
 
 local function render()
@@ -481,6 +611,7 @@ local function render()
                         local _, pressed = ImGui.Selectable(WEAPON_NAMES[code], weapon == code)
                         if pressed and code ~= weapon then
                             grid[rack][slot] = code
+                            rackSummaries = nil
                             resultMoves = nil
                             resultError = nil
                             solvedBoard = nil
@@ -498,10 +629,22 @@ local function render()
         ImGui.EndTable()
     end
 
+    if not rackSummaries then
+        rackSummaries = {}
+        weaponCounts = { [1] = 0, [2] = 0, [3] = 0 }
+        for rack = 1, 4 do
+            rackSummaries[rack] = rackSummary(rack)
+            for slot = 1, 4 do
+                local weapon = grid[rack][slot]
+                if weapon >= 1 and weapon <= 3 then weaponCounts[weapon] = weaponCounts[weapon] + 1 end
+            end
+        end
+    end
+
     ImGui.Spacing()
     for rack = 1, 4 do
         if rack > 1 then ImGui.SameLine(0, style.ItemSpacing.x * 2) end
-        local summary = rackSummary(rack)
+        local summary = rackSummaries[rack]
         local color = COL_GREY
         if summary:find('%[done%]') then color = COL_GREEN end
         if summary == 'Mixed' or summary == 'Gap!' then color = COL_RED end
@@ -518,22 +661,56 @@ local function render()
     ImGui.SameLine()
     if ImGui.Button('  Scan  ') then wantScan = true end
     ImGui.SameLine(0, 20)
-    autoAdvance = ImGui.Checkbox('Auto-advance (reads the racks for you)', autoAdvance)
+    local autoAdvancePressed
+    autoAdvance, autoAdvancePressed = ImGui.Checkbox('Auto-advance (reads the racks for you)', autoAdvance)
+    if autoAdvancePressed then wantSave = true end
 
-    local counts = { [1] = 0, [2] = 0, [3] = 0 }
-    for rack = 1, 4 do
-        for slot = 1, 4 do
-            local weapon = grid[rack][slot]
-            if weapon >= 1 and weapon <= 3 then counts[weapon] = counts[weapon] + 1 end
-        end
-    end
     for code = 1, 3 do
         ImGui.SameLine(0, style.ItemSpacing.x * 2)
         ImGui.AlignTextToFramePadding()
         local color = COL_GREY
-        if counts[code] == 4 then color = COL_GREEN
-        elseif counts[code] > 4 then color = COL_RED end
-        ImGui.TextColored(color, WEAPON_NAMES[code] .. ': ' .. counts[code] .. '/4')
+        if weaponCounts[code] == 4 then color = COL_GREEN
+        elseif weaponCounts[code] > 4 then color = COL_RED end
+        ImGui.TextColored(color, WEAPON_NAMES[code] .. ': ' .. weaponCounts[code] .. '/4')
+    end
+
+    local pausePressed
+    pauseOnScan, pausePressed = ImGui.Checkbox('Pause my automation on Scan', pauseOnScan)
+    if pausePressed then wantSave = true end
+    if ImGui.IsItemHovered() then
+        ImGui.SetTooltip('Pauses CWTN plugins or RGMercs with /boxr on Scan and resumes them on Clear or exit.')
+    end
+    ImGui.SameLine(0, 20)
+
+    local stowChecked = ImGui.Checkbox('Stow my weapon on Scan', stowOnScan)
+    if stowChecked and not stowOnScan then
+        if stowConfirmed then
+            stowOnScan = true
+            wantSave = true
+        else
+            ImGui.OpenPopup('Stow weapon on Scan?##WRSStow')
+        end
+    elseif not stowChecked and stowOnScan then
+        stowOnScan = false
+        wantSave = true
+    end
+
+    if ImGui.BeginPopupModal('Stow weapon on Scan?##WRSStow', nil, ImGuiWindowFlags.AlwaysAutoResize) then
+        ImGui.Text('Scan will take the weapon out of your main hand and put it in a free bag slot,')
+        ImGui.Text('so your hand is empty for the puzzle. Clear, /weaponrack end, or leaving the')
+        ImGui.Text('zone puts it back.')
+        ImGui.Spacing()
+        if ImGui.Button('  Enable  ') then
+            stowOnScan = true
+            stowConfirmed = true
+            wantSave = true
+            ImGui.CloseCurrentPopup()
+        end
+        ImGui.SameLine()
+        if ImGui.Button('  Cancel  ') then
+            ImGui.CloseCurrentPopup()
+        end
+        ImGui.EndPopup()
     end
 
     ImGui.Spacing()
@@ -594,9 +771,16 @@ mq.bind('/weaponrack', function(arg)
         running = false
         return
     end
+    if arg == 'debug' then
+        debugMode = not debugMode
+        wantSave = true
+        print('[WeaponRack] debug messages ' .. (debugMode and 'on' or 'off'))
+        return
+    end
     isOpen = not isOpen
 end)
 
+loadSettings()
 mq.imgui.init('WeaponRackSolver', render)
 
 while running do
@@ -628,12 +812,18 @@ while running do
         for rack = 1, 4 do
             for slot = 1, 4 do grid[rack][slot] = 0 end
         end
+        rackSummaries = nil
         resultMoves = nil
         resultError = nil
         solvedBoard = nil
         currentStep = 1
-        reequipMainhand(stowedWeapon)
-        stowedWeapon = nil
+        reequipMainhand()
+        resumeAutomation()
+    end
+
+    if wantSave then
+        wantSave = false
+        saveSettings()
     end
 
     if wantScan then
@@ -642,10 +832,10 @@ while running do
     end
 
     if autoAdvance and resultMoves and solvedBoard and currentStep <= #resultMoves
-        and (mq.gettime() - lastAutoScan) >= 1000 then
+        and (mq.gettime() - lastAutoScan) >= 1000 and not describeHeldWeapon() then
         lastAutoScan = mq.gettime()
         local snapshotBoard, snapshotMoves, snapshotStep = solvedBoard, resultMoves, currentStep
-        local actual = readBoardFromGame(true)
+        local actual = readBoardFromGame()
         if actual and solvedBoard == snapshotBoard and resultMoves == snapshotMoves and currentStep == snapshotStep then
             local expected = applyMoves(snapshotBoard, snapshotMoves, snapshotStep)
             if boardKey(actual) == boardKey(expected) then
@@ -657,6 +847,9 @@ while running do
 
     mq.delay(100)
 end
+
+reequipMainhand()
+resumeAutomation()
 
 mq.imgui.destroy('WeaponRackSolver')
 mq.unbind('/weaponrack')
