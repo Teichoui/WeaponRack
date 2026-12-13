@@ -58,6 +58,19 @@ Move rules:
 - Place it on an empty rack or on a matching top weapon.
 - You cannot place on a full rack.
 
+## Rack locations
+
+![Rack locations](https://raw.githubusercontent.com/Teichoui/WeaponRack/master/.docs/rack-locations.png)
+
+To see the 4 racks marked on your in-game map, add these lines to one of your `poguile*.txt` map files (e.g. `poguile_1.txt`) in your EverQuest `maps` folder, then leave and re-enter the zone so the map reloads:
+
+```
+P -1184.89, 379.04, 172.69,  0, 0, 240,  2,  Weapon_Rack_1
+P -1184.66, 330.10, 172.68,  0, 0, 240,  2,  Weapon_Rack_2
+P -1011.02, 375.51, 172.69,  0, 0, 240,  2,  Weapon_Rack_3
+P -1010.84, 326.46, 172.69,  0, 0, 240,  2,  Weapon_Rack_4
+```
+
 ## Credits
 
 - [Neclub/FoF-WeaponRack-Solver](https://github.com/Neclub/FoF-WeaponRack-Solver) - the original out-of-game solver this was inspired by
