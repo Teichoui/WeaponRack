@@ -31,10 +31,10 @@ local WEAPON_NAMES = { [0] = 'Empty', [1] = 'Sword', [2] = 'Spear', [3] = 'Axe' 
 local ROW_LABELS   = { 'Top', '2nd', '3rd', 'Bot' }
 
 local RACK_COORDS = {
-    [1] = { x = 1186.3, y = -379.2 },
-    [2] = { x = 1186.3, y = -330.1 },
-    [3] = { x = 1009.6, y = -374.8 },
-    [4] = { x = 1009.4, y = -326.2 },
+    [1] = { x = 1184.89, y = -379.04 },
+    [2] = { x = 1184.66, y = -330.10 },
+    [3] = { x = 1011.02, y = -375.51 },
+    [4] = { x = 1010.84, y = -326.46 },
 }
 
 local SWITCH_WEAPON = {
@@ -335,7 +335,7 @@ local function describeHeldWeapon()
 end
 
 local function findFreeBagSlot()
-    for bag = 1, 10 do
+    for bag = 1, 12 do
         local bagItem = mq.TLO.Me.Inventory('pack' .. bag)
         if bagItem and bagItem() then
             local size = bagItem.Container()

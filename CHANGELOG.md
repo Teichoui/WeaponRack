@@ -1,5 +1,10 @@
 ﻿# Changelog
 
+## [1.0.6] - 2026-12-13
+
+- Updated rack coordinates to the more precise map-sourced values
+- Fixed bag-slot scan to check all 12 bag slots instead of only the first 10
+
 ## [1.0.5] - 2026-12-13
 
 - Added a rack-locations reference map and P-line coordinates for all 4 racks to the README, with instructions for adding them to a `poguile*.txt` map file so they show up on the in-game map
