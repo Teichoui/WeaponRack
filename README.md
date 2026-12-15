@@ -12,15 +12,15 @@ FoF Weapon Rack Solver - Savior of Averness, Plane of Guile: Affirmation of Zek
 - Per-rack status (Empty / Sword 2/4 / Mixed / Gap! / done)
 - Live weapon counts and input validation before solving
 - Step-by-step walkthrough (current step, Back/Next/Restart) with optional auto-advance that detects completed steps from the live racks
-- Optional "Pause my automation on Scan" uses MQ2Boxr to pause CWTN plugins, RGMercs, KissAssist and similar while you work the puzzle, and unpauses them on Clear, `/weaponrack end`, or leaving the zone
+- Optional "Pause my automation on Scan" uses MQ2Boxr to pause CWTN plugins, RGMercs, KissAssist and similar while you work the puzzle, and unpauses them on Clear, `/weaponrack end`, or leaving the zone. RGMercs Lua doesn't report whether it is paused, so if you paused it yourself before Scan, it gets unpaused too
 - Optional "Stow my weapon on Scan" (off by default, asks once before enabling) empties your main hand for the puzzle; Clear, `/weaponrack end`, or leaving the zone hands it back
-- Checkbox choices are saved per character to `WeaponRack_<name>.lua` in your MQ `config` folder
+- Checkbox choices are saved per character to `WeaponRack_<server>_<name>.lua` in your MQ `config` folder
 - Quiet by default: only messages about your weapon or automation are printed; `/weaponrack debug` turns on detailed messages
 
 ## Requirements
 
 - MacroQuest with Lua support
-- MQ2Boxr, only if you use the "Pause my automation on Scan" option
+- MQ2Boxr, only if you use the "Pause my automation on Scan" option (loaded for the session if it isn't already)
 - Must be run from inside the Affirmation of Zek mission instance; the script exits automatically if you are not in the correct zone
 
 ## Install
@@ -59,8 +59,8 @@ The solver window opens automatically. Close the window with X to hide it (the s
 The puzzle has 4 racks, each holding up to 4 weapons. There are 4 Swords, 4 Spears, and 4 Axes. Sort them so each rack holds only one type, with one rack empty.
 
 Move rules:
-- Only the top weapon can be picked up.
-- Place it on an empty rack or on a matching top weapon.
+- Only the exposed weapon (the lowest filled row in the grid) can be picked up.
+- Place it on an empty rack or on a rack whose exposed weapon matches.
 - You cannot place on a full rack.
 
 ## Rack locations

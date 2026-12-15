@@ -5,7 +5,7 @@
   Puzzle: 4 racks, up to 4 weapons each. Types are Sword, Spear, Axe (4 of each).
   Goal: one type per rack, one rack empty.
 
-  Moves: only the top weapon; place on empty rack or same-type top; never on a full rack.
+  Moves: only the exposed weapon (lowest filled row); place on an empty rack or a matching exposed weapon; never on a full rack.
 
   How to use:
   1. Click Scan to read the racks automatically, or enter the layout manually.
@@ -82,6 +82,7 @@ local weaponSwitchIds = nil
 local pauseOnScan  = false
 local pausedByScript = false
 local wantSave     = false
+local wantRefresh  = false
 local debugMode    = false
 
 local function copyBoard(board)
@@ -260,6 +261,20 @@ local function rackSummary(rack)
     return WEAPON_NAMES[firstWeapon] .. ' (' .. weaponCount .. '/4)'
 end
 
+local function refreshSummaries()
+    local summaries = {}
+    local counts = { [1] = 0, [2] = 0, [3] = 0 }
+    for rack = 1, 4 do
+        summaries[rack] = rackSummary(rack)
+        for slot = 1, 4 do
+            local weapon = grid[rack][slot]
+            if weapon >= 1 and weapon <= 3 then counts[weapon] = counts[weapon] + 1 end
+        end
+    end
+    rackSummaries = summaries
+    weaponCounts = counts
+end
+
 local function logMessage(line)
     print(line)
 end
@@ -269,7 +284,7 @@ local function logDebug(line)
 end
 
 local function settingsFile()
-    return 'WeaponRack_' .. (mq.TLO.Me.Name() or 'Unknown') .. '.lua'
+    return 'WeaponRack_' .. (mq.TLO.EverQuest.Server() or 'Unknown') .. '_' .. (mq.TLO.Me.Name() or 'Unknown') .. '.lua'
 end
 
 local function loadSettings()
@@ -316,8 +331,23 @@ local function addWeaponSwitch(switch, rackWeapons)
     return true
 end
 
+local function scanSwitches(firstId, lastId)
+    local rackWeapons = { {}, {}, {}, {} }
+    local foundIds = {}
+    for id = firstId, lastId do
+        local switch = mq.TLO.Switch(id)
+        if switch and switch.ID() and addWeaponSwitch(switch, rackWeapons) then
+            foundIds[#foundIds + 1] = id
+        end
+    end
+    if #foundIds > 0 then weaponSwitchIds = foundIds end
+    return rackWeapons
+end
+
 local function collectRackWeapons()
-    if weaponSwitchIds then
+    if not weaponSwitchIds then return scanSwitches(0, 1500) end
+
+    if #weaponSwitchIds == 12 then
         local rackWeapons = { {}, {}, {}, {} }
         local cacheValid = true
         for _, id in ipairs(weaponSwitchIds) do
@@ -330,16 +360,7 @@ local function collectRackWeapons()
         if cacheValid then return rackWeapons end
     end
 
-    local rackWeapons = { {}, {}, {}, {} }
-    local foundIds = {}
-    for id = 0, 1500 do
-        local switch = mq.TLO.Switch(id)
-        if switch and switch.ID() and addWeaponSwitch(switch, rackWeapons) then
-            foundIds[#foundIds + 1] = id
-        end
-    end
-    weaponSwitchIds = #foundIds == 12 and foundIds or nil
-    return rackWeapons
+    return scanSwitches(math.max(0, weaponSwitchIds[1] - 50), weaponSwitchIds[#weaponSwitchIds] + 50)
 end
 
 local function readBoardFromGame()
@@ -391,7 +412,7 @@ local function describeHeldWeapon()
 end
 
 local function findFreeBagSlot(minSize)
-    for bag = 1, 12 do
+    for bag = 1, mq.TLO.Me.NumBagSlots() or 0 do
         local bagItem = mq.TLO.Me.Inventory('pack' .. bag)
         if bagItem and bagItem() then
             local capacity = bagItem.SizeCapacity()
@@ -404,6 +425,16 @@ local function findFreeBagSlot(minSize)
                     end
                 end
             end
+        end
+    end
+    return nil, nil
+end
+
+local function findBagItem(name)
+    for bag = 1, mq.TLO.Me.NumBagSlots() or 0 do
+        local bagItem = mq.TLO.Me.Inventory('pack' .. bag)
+        for slot = 1, bagItem.Container() or 0 do
+            if bagItem.Item(slot).Name() == name then return bag, slot end
         end
     end
     return nil, nil
@@ -477,17 +508,12 @@ local function reequipMainhand()
     if stowedItem and stowedItem.Name() == name then
         mq.cmdf('/itemnotify in pack%d %d leftmouseup', stowedBag, stowedSlot)
     else
-        local found = mq.TLO.FindItem('=' .. name)
-        if not found or not found() then
+        local bag, slot = findBagItem(name)
+        if not bag then
             logMessage('[WeaponRack] could not find ' .. name .. ' in your bags to re-equip')
             return
         end
-        local bag, inner = found.ItemSlot(), found.ItemSlot2()
-        if inner and inner >= 0 then
-            mq.cmdf('/itemnotify in pack%d %d leftmouseup', bag - 22, inner + 1)
-        else
-            mq.cmdf('/itemnotify %d leftmouseup', bag)
-        end
+        mq.cmdf('/itemnotify in pack%d %d leftmouseup', bag, slot)
     end
     mq.delay(2000, function() return mq.TLO.Cursor() ~= nil end)
     if not mq.TLO.Cursor() then
@@ -510,18 +536,23 @@ end
 
 local function pauseAutomation()
     if not mq.TLO.Plugin('mq2boxr').IsLoaded() then
-        logMessage('[WeaponRack] MQ2Boxr is not loaded, so your automation was not paused')
+        mq.cmd('/plugin mq2boxr load noauto')
+        mq.delay(2000, function() return mq.TLO.Plugin('mq2boxr').IsLoaded() == true end)
+        if not mq.TLO.Plugin('mq2boxr').IsLoaded() then
+            logMessage('[WeaponRack] MQ2Boxr could not be loaded, so your automation was not paused')
+            return
+        end
+    end
+
+    local automation = mq.TLO.Boxr.Current()
+    if not automation or automation == 'noop' then
+        logMessage('[WeaponRack] no automation that MQ2Boxr supports is running, so nothing was paused')
         return
     end
-    if mq.TLO.Boxr.Paused() then return end
+    if automation ~= 'rgmercs.lua' and mq.TLO.Boxr.Paused() then return end
 
     mq.cmd('/boxr pause')
-    mq.delay(1000, function() return mq.TLO.Boxr.Paused() == true end)
-    if mq.TLO.Boxr.Paused() then
-        pausedByScript = true
-    else
-        logMessage('[WeaponRack] /boxr pause did not take; is a CWTN plugin or RGMercs running?')
-    end
+    pausedByScript = true
 end
 
 local function resumeAutomation()
@@ -537,8 +568,6 @@ local function scanRacks()
     currentStep = 1
     weaponSwitchIds = nil
 
-    if pauseOnScan then pauseAutomation() end
-
     local board, err = readBoardFromGame()
     if not board then
         resultError = err
@@ -547,7 +576,7 @@ local function scanRacks()
     end
 
     grid = board
-    rackSummaries = nil
+    refreshSummaries()
     local valid, validErr = validate(grid)
     if not valid then
         local heldName, heldType = describeHeldWeapon()
@@ -560,6 +589,7 @@ local function scanRacks()
         return
     end
 
+    if pauseOnScan then pauseAutomation() end
     if stowOnScan then unequipMainhand() end
 end
 
@@ -611,7 +641,7 @@ local function render()
                         local _, pressed = ImGui.Selectable(WEAPON_NAMES[code], weapon == code)
                         if pressed and code ~= weapon then
                             grid[rack][slot] = code
-                            rackSummaries = nil
+                            wantRefresh = true
                             resultMoves = nil
                             resultError = nil
                             solvedBoard = nil
@@ -627,18 +657,6 @@ local function render()
             end
         end
         ImGui.EndTable()
-    end
-
-    if not rackSummaries then
-        rackSummaries = {}
-        weaponCounts = { [1] = 0, [2] = 0, [3] = 0 }
-        for rack = 1, 4 do
-            rackSummaries[rack] = rackSummary(rack)
-            for slot = 1, 4 do
-                local weapon = grid[rack][slot]
-                if weapon >= 1 and weapon <= 3 then weaponCounts[weapon] = weaponCounts[weapon] + 1 end
-            end
-        end
     end
 
     ImGui.Spacing()
@@ -781,6 +799,7 @@ mq.bind('/weaponrack', function(arg)
 end)
 
 loadSettings()
+refreshSummaries()
 mq.imgui.init('WeaponRackSolver', render)
 
 while running do
@@ -788,6 +807,11 @@ while running do
     if zoneName ~= '' and zoneName ~= 'poguile_mission' then
         print('\ar[WeaponRack]\ax Left the Affirmation of Zek instance. Exiting.')
         running = false
+    end
+
+    if wantRefresh then
+        wantRefresh = false
+        refreshSummaries()
     end
 
     if wantSolve then
@@ -812,7 +836,7 @@ while running do
         for rack = 1, 4 do
             for slot = 1, 4 do grid[rack][slot] = 0 end
         end
-        rackSummaries = nil
+        refreshSummaries()
         resultMoves = nil
         resultError = nil
         solvedBoard = nil

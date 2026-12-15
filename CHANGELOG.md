@@ -1,5 +1,17 @@
 ﻿# Changelog
 
+## [1.0.8] - 2026-12-15
+
+- Fixed "Pause my automation on Scan" never unpausing RGMercs Lua on Clear, exit, or leaving the zone
+- Fixed MQ2Boxr error spam on Scan when no supported automation is running
+- MQ2Boxr is loaded with `noauto` if it isn't already loaded
+- Automation is paused only after the racks are read and the layout is valid, so a failed Scan no longer pauses it
+- Bag searches use the character's actual number of bag slots instead of a fixed 12
+- When a weapon switch disappears, auto-advance rechecks only the IDs near the known rack switches; the full 0-1500 scan is no longer repeated after Scan has found the racks
+- Re-equip only looks in your bags, so it can't take a same-named item from a worn slot
+- Settings file name now includes the server (`WeaponRack_<server>_<name>.lua`); checkboxes start at their defaults once after updating
+- Rack summaries and weapon counts are calculated in the main loop instead of the draw callback
+
 ## [1.0.7] - 2026-12-13
 
 - New opt-in "Pause my automation on Scan" checkbox: pauses CWTN plugins, RGMercs and others through MQ2Boxr, and unpauses them on Clear or exit (only if the script was the one that paused them)
