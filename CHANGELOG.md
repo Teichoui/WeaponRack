@@ -1,5 +1,15 @@
 ﻿# Changelog
 
+## [1.1.0] - 2026-12-16
+
+- New "Auto mode" checkbox (on by default, saved): adds a Run button that runs to each rack with MQ2Nav and makes every move of the solution. Untick it to get the step-by-step directions, auto-advance and stow option back
+- Stop puts the carried weapon back on a rack and re-equips your own; "Auto restart on failure" (off by default) tries up to 3 times
+- New commands: `/weaponrack auto`, `scan`, `solve`, `run`, `stop` and `clear`, with results sent to your DanNet peers
+- The pause checkbox pauses during Run instead of on Scan while Auto mode is on
+- Buttons are now in the order you use them: Scan, Solve, Run, Clear
+- An unknown `/weaponrack` command now prints an error instead of toggling the window
+- README: added Auto mode, the new commands, and a note that solving the racks may block Empty Armory
+
 ## [1.0.8] - 2026-12-15
 
 - Fixed "Pause my automation on Scan" never unpausing RGMercs Lua on Clear, exit, or leaving the zone
